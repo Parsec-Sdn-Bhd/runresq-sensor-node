@@ -1,0 +1,34 @@
+name: Check
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        node: ['20', '22', '24']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+      - name: The packed package installs in an empty app and starts with it
+        run: |
+          mkdir "$RUNNER_TEMP/pack" "$RUNNER_TEMP/app"
+          npm pack --pack-destination "$RUNNER_TEMP/pack"
+          cd "$RUNNER_TEMP/app"
+          echo '{"name":"app","version":"1.0.0"}' > package.json
+          npm install "$RUNNER_TEMP"/pack/*.tgz
+          echo 'console.log("app ran")' > app.js
+          node --import @runresq/sensor/register app.js | grep -x 'app ran'
+          node --require @runresq/sensor/register app.js | grep -x 'app ran'
