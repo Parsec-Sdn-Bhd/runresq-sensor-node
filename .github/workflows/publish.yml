@@ -1,0 +1,36 @@
+name: Publish
+
+# A pushed tag such as 0.1.1 publishes that version on npm. npm trusts this repository and this file (trusted publishing), so no token is kept anywhere.
+on:
+  push:
+    tags: ['[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - name: The tag is the package's version
+        run: test "$GITHUB_REF_NAME" = "$(node -p 'require("./package.json").version')"
+      - name: The packed package installs in an empty app and starts with it
+        run: |
+          mkdir "$RUNNER_TEMP/pack" "$RUNNER_TEMP/app"
+          npm pack --pack-destination "$RUNNER_TEMP/pack"
+          cd "$RUNNER_TEMP/app"
+          echo '{"name":"app","version":"1.0.0"}' > package.json
+          npm install "$RUNNER_TEMP"/pack/*.tgz
+          echo 'console.log("app ran")' > app.js
+          node --import @runresq/sensor/register app.js | grep -x 'app ran'
+      - run: npm publish

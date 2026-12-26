@@ -1,6 +1,6 @@
 {
     "name": "@runresq/sensor",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "description": "RunRESQ sensor for Node.js apps: removes personal data inside the app before anything is sent.",
     "keywords": [
         "runresq",
@@ -12,6 +12,10 @@
         "nextjs"
     ],
     "homepage": "https://www.runresq.com",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/Parsec-Sdn-Bhd/runresq-sensor-node.git"
+    },
     "bugs": {
         "email": "support@runresq.com"
     },

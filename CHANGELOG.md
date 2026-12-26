@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1 (2026-12-26)
+
+- The package names its public repository, and new versions are published from there. The sensor itself is unchanged.
+
 ## 0.1.0 (2026-12-26)
 
 - Errors the app does not catch, and request timings for Express, Fastify and NestJS.
