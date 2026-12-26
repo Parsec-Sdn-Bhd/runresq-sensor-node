@@ -1,0 +1,52 @@
+{
+    "name": "@runresq/sensor",
+    "version": "0.1.0",
+    "description": "RunRESQ sensor for Node.js apps: removes personal data inside the app before anything is sent.",
+    "keywords": [
+        "runresq",
+        "error-monitoring",
+        "exceptions",
+        "express",
+        "fastify",
+        "nestjs",
+        "nextjs"
+    ],
+    "homepage": "https://www.runresq.com",
+    "bugs": {
+        "email": "support@runresq.com"
+    },
+    "author": "RunRESQ <support@runresq.com>",
+    "license": "MIT",
+    "preferUnplugged": true,
+    "type": "commonjs",
+    "main": "index.js",
+    "types": "index.d.ts",
+    "exports": {
+        ".": {
+            "types": "./index.d.ts",
+            "default": "./index.js"
+        },
+        "./register": "./register.js",
+        "./package.json": "./package.json"
+    },
+    "engines": {
+        "node": ">=20.6"
+    },
+    "bin": {
+        "runresq-sensor": "bin/runresq-sensor.js"
+    },
+    "files": [
+        "bin/",
+        "index.js",
+        "index.d.ts",
+        "register.js",
+        "src/",
+        "CHANGELOG.md"
+    ],
+    "scripts": {
+        "test": "node --test"
+    },
+    "publishConfig": {
+        "access": "public"
+    }
+}
