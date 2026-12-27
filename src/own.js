@@ -294,7 +294,7 @@ function send(timed) {
         };
         let worker;
         try {
-            worker = startSender(Worker, env, { runresq: { cwd: provided.host.cwd, uid: provided.host.uid, taken: true, serving } });
+            worker = startSender(Worker, env, { runresq: { cwd: provided.host.cwd, uid: provided.host.uid, taken: true, serving, commit: provided.host.commit } });
         } catch (error) {
             given();
             throw error;

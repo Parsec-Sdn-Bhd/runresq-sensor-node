@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.3 (2026-12-27)
+
+- The running commit is told once a minute, so the deploy of an app that nobody uses just then is seen too.
+
 ## 0.1.2 (2026-12-27)
 
 - The running commit is told with the request timings even when `RUNRESQ_RELEASE` is not set, so RunRESQ sees by itself that a fix went live.

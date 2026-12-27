@@ -495,6 +495,13 @@ function release(folder, batch) {
     }
 }
 
+/** The `release` of a metrics batch, as the PHP sensor tells it: the commit alone is enough, since the hub sees a deploy by it. */
+function releaseOf(env, scrubber, commit) {
+    const version = String(env.RUNRESQ_RELEASE ?? '').trim();
+
+    return version === '' && commit === null ? {} : { release: { version: whole(scrubber.scrubStructural(version), 120) || 'unknown', commit } };
+}
+
 /** Puts the windows kept on disk into batches. A batch is built once: sent again, the hub knows it by its id and counts it once. */
 function batchRequests(folder, scrubber, env) {
     let entries = [];
@@ -504,8 +511,6 @@ function batchRequests(folder, scrubber, env) {
     const build = () => {
         if (entries.length > 0) {
             const id = randomUUID();
-            // As the PHP sensor tells it: the commit alone is enough, since the hub sees a deploy by it.
-            const release = String(env.RUNRESQ_RELEASE ?? '').trim();
             writeJson(`${folder}/batch-${id}.json`, {
                 sensor_version: VERSION,
                 contract_version: MAJORS[0],
@@ -515,7 +520,7 @@ function batchRequests(folder, scrubber, env) {
                 samples: [],
                 requests: entries,
                 environment: scrubber.scrubStructural(environment),
-                ...(release === '' && commit === null ? {} : { release: { version: whole(scrubber.scrubStructural(release), 120) || 'unknown', commit } }),
+                ...releaseOf(env, scrubber, commit),
                 ...server(env),
             });
         }
@@ -738,8 +743,8 @@ function self() {
     return { pid: process.pid, start: startOf(process.pid), boot: boot(), hostname: hostname(), alive, startOf };
 }
 
-/** `taken` says that the turn is already this process's: the app's thread takes it before it starts this one. */
-async function drain({ env, cwd, uid, taken = false, serving = false }) {
+/** `taken` says that the turn is already this process's: the app's thread takes it before it starts this one. `commit` is what a serving app started with: `.git` may name the next deploy's by now. */
+async function drain({ env, cwd, uid, taken = false, serving = false, commit = null }) {
     const off = isOff(env.RUNRESQ_SENSOR_ENABLED);
     const target = off ? null : hub(env);
     const app = target === null ? null : appFolder({ env, cwd, uid });
@@ -751,7 +756,7 @@ async function drain({ env, cwd, uid, taken = false, serving = false }) {
         return;
     }
     try {
-        await sendAll(app, target, env, cwd, serving);
+        await sendAll(app, target, env, cwd, serving, commit);
     } finally {
         release();
     }
@@ -795,7 +800,7 @@ function server(env) {
 }
 
 /** An empty metrics batch marked `scheduled`, from which the hub learns that a quiet app is alive, and after some of them that one which stops is not. Never kept: an old one says nothing. */
-async function checkIn(app, target, scrubber, env) {
+async function checkIn(app, target, scrubber, env, commit) {
     const environment = environmentOf(env);
     if (environment === null || !checkInDue(app, env)) {
         return;
@@ -810,6 +815,7 @@ async function checkIn(app, target, scrubber, env) {
         sampled_at: seconds(Date.now()),
         samples: [],
         environment: scrubber.scrubStructural(environment),
+        ...releaseOf(env, scrubber, SHA.test(env.RUNRESQ_RELEASE_COMMIT ?? '') ? env.RUNRESQ_RELEASE_COMMIT : commit),
         ...server(env),
         scheduled: true,
     });
@@ -819,10 +825,10 @@ async function checkIn(app, target, scrubber, env) {
     }
 }
 
-async function sendAll(app, target, env, cwd, serving) {
+async function sendAll(app, target, env, cwd, serving, commit) {
     // Errors first, and the facts whatever became of them: names and versions need none of the client's rules.
     try {
-        await sendWaiting(app, target, env, cwd, serving);
+        await sendWaiting(app, target, env, cwd, serving, commit);
     } finally {
         // What this round set aside is held to its limit at once.
         trim(app, `${app}/events`);
@@ -830,7 +836,7 @@ async function sendAll(app, target, env, cwd, serving) {
     }
 }
 
-async function sendWaiting(app, target, env, cwd, serving) {
+async function sendWaiting(app, target, env, cwd, serving, commit) {
     const folder = `${app}/events`;
     tidy(folder);
     trim(app, folder);
@@ -859,7 +865,7 @@ async function sendWaiting(app, target, env, cwd, serving) {
     if ((await retry(app, folder, target, scrubber, cwd)) && (await sendRequests(app, target, scrubber, env, serving)) && (await sendQueues(app, target, scrubber, env))) {
         await reportLost(app, target);
         if (serving) {
-            await checkIn(app, target, scrubber, env);
+            await checkIn(app, target, scrubber, env, commit);
         }
     }
 }
