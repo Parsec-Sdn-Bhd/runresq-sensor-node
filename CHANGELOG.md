@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2 (2026-12-27)
+
+- The running commit is told with the request timings even when `RUNRESQ_RELEASE` is not set, so RunRESQ sees by itself that a fix went live.
+
 ## 0.1.1 (2026-12-26)
 
 - The package names its public repository, and new versions are published from there. The sensor itself is unchanged.

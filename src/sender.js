@@ -504,7 +504,8 @@ function batchRequests(folder, scrubber, env) {
     const build = () => {
         if (entries.length > 0) {
             const id = randomUUID();
-            const release = String(env.RUNRESQ_RELEASE ?? '');
+            // As the PHP sensor tells it: the commit alone is enough, since the hub sees a deploy by it.
+            const release = String(env.RUNRESQ_RELEASE ?? '').trim();
             writeJson(`${folder}/batch-${id}.json`, {
                 sensor_version: VERSION,
                 contract_version: MAJORS[0],
@@ -514,7 +515,7 @@ function batchRequests(folder, scrubber, env) {
                 samples: [],
                 requests: entries,
                 environment: scrubber.scrubStructural(environment),
-                ...(release === '' ? {} : { release: { version: whole(scrubber.scrubStructural(release), 120), commit } }),
+                ...(release === '' && commit === null ? {} : { release: { version: whole(scrubber.scrubStructural(release), 120) || 'unknown', commit } }),
                 ...server(env),
             });
         }

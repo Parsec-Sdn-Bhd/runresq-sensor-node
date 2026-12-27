@@ -14,7 +14,7 @@ const { known, packageText, isValidationList } = require('./message');
 const { privateTmp } = require('./proc');
 const { isOff, appFolder, baseFolder, isOwn, append, drop, room, size, MAX_FILES, MAX_FOLDER_BYTES } = require('./spool');
 
-const VERSION = '0.1.1'; // package.json's, held together by a test
+const VERSION = '0.1.2'; // package.json's, held together by a test
 const MAX_EVENT_BYTES = 64 * 1024;
 const MAX_FRAMES = 100;
 const MAX_TEXT = 8192;
