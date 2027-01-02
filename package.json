@@ -1,6 +1,6 @@
 {
     "name": "@runresq/sensor",
-    "version": "0.1.3",
+    "version": "0.1.4",
     "description": "RunRESQ sensor for Node.js apps: removes personal data inside the app before anything is sent.",
     "keywords": [
         "runresq",

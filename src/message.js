@@ -5,7 +5,7 @@
 // Loaded into the cleaner's own context.
 const { isProxy } = require('node:util');
 const host = require('host');
-const { REDACTED } = require('./scrub');
+const { REDACTED, ESCAPED_JSON, ESCAPED_SPAN } = require('./scrub');
 
 const KEPT = 8192; // what an event holds of a message
 const MARGIN = 320; // read past it, cleaned, and taken off again: what lies across the cut goes whole
@@ -397,7 +397,7 @@ function packageText(message) {
     for (const [pattern, to] of PHRASES) {
         left = left.replace(pattern, to);
     }
-    left = unquoted(sentences(left.replace(QUERY_FIRST, '$1 (SQL left out) - '), cut));
+    left = unquoted(sentences(left.replace(QUERY_FIRST, '$1 (SQL left out) - '), cut).replace(ESCAPED_JSON, REDACTED).replace(ESCAPED_SPAN, REDACTED));
     if (cut) {
         // What the cut went through stands at the end: as much as was read ahead is taken off again, but never what stands before the last hidden value.
         const hidden = left.lastIndexOf(REDACTED);
@@ -408,4 +408,4 @@ function packageText(message) {
     return lines.length > 3 ? (lines.find((line) => /\p{L}/u.test(line)) ?? '').trim() : left;
 }
 
-module.exports = { known, packageText, isValidationList };
+module.exports = { known, packageText, isValidationList, ESCAPED_JSON, ESCAPED_SPAN };

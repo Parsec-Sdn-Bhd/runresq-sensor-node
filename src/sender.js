@@ -12,7 +12,7 @@ const { randomUUID, createHash } = require('node:crypto');
 const { isMainThread, workerData } = require('node:worker_threads');
 const { hostname } = require('node:os');
 const { createScrubber, databaseClass, whole } = require('./scrub');
-const { appFolder, drop, append, size, told, factsDue, checkInDue, MAX_FILES, MAX_FOLDER_BYTES, isOff, timed } = require('./spool');
+const { ahead, MAX_DROPPED, appFolder, drop, append, size, told, factsDue, checkInDue, MAX_FILES, MAX_FOLDER_BYTES, isOff, timed } = require('./spool');
 const { boot, startOf, group, memoryKills } = require('./proc');
 const { takeTurn } = require('./turn');
 const { readApart } = require('./maps');
@@ -20,6 +20,7 @@ const { document } = require('./facts');
 const { SHA } = require('./commit');
 const { absorb } = require('./marker');
 const { route: isRoute } = require('./routes');
+const { nameless, ownHome } = require('./paths');
 const { version: VERSION } = require('../package.json');
 
 const BATCH = 100; // the hub's cap
@@ -28,6 +29,7 @@ const RULES_FRESH_MS = 300 * 1000;
 const LEFT_OVER_MS = 60 * 1000; // a `.tmp` or `.sending` older than this is no longer anyone's
 const START_SECONDS = 60;
 const CAP_SECONDS = 600;
+const WAIT_MAX_MS = CAP_SECONDS * 1.2 * 1000; // the longest backoff, and its spread
 const WINDOW_SECONDS = 300; // the longest an announced maintenance window holds the sender, as with the PHP sensor
 const MAX_ANSWER_BYTES = 1024 * 1024; // a client's list of privacy rules can be long: cut short, it is not read and nothing is sent
 const MAJORS = [4, 3];
@@ -246,8 +248,8 @@ function mapped(built, source, scrubber) {
 }
 
 /** An event written with the built-in rules only, cleaned with the client's as they are now. */
-function cleaned(event, scrubber, sources) {
-    event.message = scrubber.scrubText(String(event.message ?? ''), undefined, databaseClass(String(event.exception_class)));
+function cleaned(event, scrubber, sources, cwd) {
+    event.message = scrubber.scrubText(nameless(ownHome(String(event.message ?? ''), cwd)), undefined, databaseClass(String(event.exception_class)));
     event.exception_class = whole(scrubber.scrubText(String(event.exception_class), 1024), 255);
     if (Array.isArray(event.stack_frames)) {
         event.stack_frames = event.stack_frames.map((frame) => mapped(frame, sources.get(frame) ?? null, scrubber));
@@ -261,7 +263,7 @@ function cleaned(event, scrubber, sources) {
         for (const [name, most] of [['file', 1024], ['function', 255], ['built_file', 1024], ['built_function', 255]]) {
             if (typeof frame[name] === 'string') {
                 // Cut again: what a rule puts in can be longer than what it hid, and the hub refuses the whole event.
-                frame[name] = whole(scrubber.scrubStructural(frame[name]), most);
+                frame[name] = whole(scrubber.scrubStructural(nameless(frame[name], true)), most);
             }
         }
     }
@@ -274,9 +276,9 @@ function tidy(folder) {
     for (const name of fs.readdirSync(folder)) {
         const written = name.endsWith('.tmp') ? Number(name.split('-')[0]) : null;
         const taken = /^(.+\.json)\.(\d+)\.sending$/.exec(name);
-        if (written !== null && !(Date.now() - written < LEFT_OVER_MS)) {
+        if (written !== null && !(Math.abs(Date.now() - written) < LEFT_OVER_MS)) {
             remove(`${folder}/${name}`);
-        } else if (taken !== null && Date.now() - Number(taken[2]) >= LEFT_OVER_MS) {
+        } else if (taken !== null && Math.abs(Date.now() - Number(taken[2])) >= LEFT_OVER_MS) {
             try {
                 fs.renameSync(`${folder}/${name}`, `${folder}/${taken[1]}`);
             } catch {
@@ -459,7 +461,7 @@ function setAside(folder, { path, name }) {
 async function retry(app, folder, target, scrubber, cwd) {
     for (const found of fs.readdirSync(folder).sort()) {
         const aside = /^(.+\.json)\.(\d+)\.aside$/.exec(found);
-        if (aside === null || Number(aside[2]) > Date.now()) {
+        if (aside === null || ahead(Number(aside[2]), ASIDE_MAX_MS)) {
             continue;
         }
         const path = `${folder}/${aside[1]}.${Date.now()}.sending`;
@@ -470,7 +472,7 @@ async function retry(app, folder, target, scrubber, cwd) {
         }
         const entry = { path, name: aside[1], event: readJson(path) };
         try {
-            cleaned(entry.event, scrubber, await sourcesOf(app, [entry], cwd));
+            cleaned(entry.event, scrubber, await sourcesOf(app, [entry], cwd), cwd);
         } catch {
             remove(path);
             lose(app, 1, 'rejected');
@@ -566,7 +568,7 @@ async function sendRequests(app, target, scrubber, env, serving) {
         return true;
     }
     // Switched off, or refused by the hub within the hour: what is kept goes, unsent.
-    if (!timed(env) || Date.now() - (readJson(`${app}/requests-refused.json`)?.at ?? 0) < REFUSED_MS) {
+    if (!timed(env) || ahead((readJson(`${app}/requests-refused.json`)?.at ?? 0) + REFUSED_MS, REFUSED_MS)) {
         fs.readdirSync(folder).forEach((name) => remove(`${folder}/${name}`));
 
         return true;
@@ -640,7 +642,7 @@ async function sendQueues(app, target, scrubber, env) {
  */
 async function sendBatches(app, folder, target, { prepare, taken = () => {}, refused = () => false }) {
     // Something on the way refused them a moment ago: they wait, and nothing else does.
-    if ((readJson(`${app}/requests-wait.json`)?.next ?? 0) > Date.now()) {
+    if (ahead(readJson(`${app}/requests-wait.json`)?.next, WAIT_MAX_MS)) {
         return true;
     }
     for (const name of fs.readdirSync(folder).filter((found) => found.startsWith('batch-') && found.endsWith('.json')).sort()) {
@@ -710,12 +712,31 @@ function unreported(app, reported) {
     return Object.keys(report).length === 1 ? null : { report, upTo };
 }
 
+/** A count that reached its limit and has been told starts again: `drop` stops at the limit, and nothing after it would be counted. */
+function restart(app, reported) {
+    let again = false;
+    for (const kind of ['dropped', 'rejected']) {
+        if (reported[kind] >= MAX_DROPPED) {
+            remove(`${app}/${kind}`);
+            // Where it cannot be removed it stays as told, so that it is not told twice.
+            if (size(`${app}/${kind}`) === 0) {
+                reported[kind] = 0;
+                again = true;
+            }
+        }
+    }
+    if (again) {
+        writeJson(`${app}/report.json`, { reported });
+    }
+}
+
 /** Tells the hub how many events were lost, under one report id kept until it is taken. */
 async function reportLost(app, target) {
     const path = `${app}/report.json`;
     const reported = told(app);
     let pending = readJson(path)?.pending;
     if (!pending) {
+        restart(app, reported);
         pending = unreported(app, reported);
         if (pending === null) {
             return;
@@ -727,6 +748,7 @@ async function reportLost(app, target) {
     // As the PHP sensor: a report the hub refuses for good is given up, anything else is tried again.
     if (taken || refused) {
         writeJson(path, { reported: pending.upTo });
+        restart(app, { ...pending.upTo });
     }
 }
 
@@ -849,7 +871,7 @@ async function sendWaiting(app, target, env, cwd, serving, commit) {
         const sources = await sourcesOf(app, batch, cwd);
         const clean = batch.filter((entry) => {
             try {
-                return cleaned(entry.event, scrubber, sources);
+                return cleaned(entry.event, scrubber, sources, cwd);
             } catch {
                 // What cannot be cleaned never leaves, and does not hold the others back.
                 remove(entry.path);
@@ -870,7 +892,7 @@ async function sendWaiting(app, target, env, cwd, serving, commit) {
     }
 }
 
-module.exports = { drain, send, hub };
+module.exports = { drain, send, hub, nameless };
 
 if (!isMainThread && workerData?.runresq) {
     drain({ env: process.env, ...workerData.runresq }).catch(() => {});

@@ -206,6 +206,15 @@ function databaseValues(message, check, database) {
     return text + sql;
 }
 
+// Quotes written escaped, which the quote rule passes over: `\"`, `\'`, `\u0022`, `%22`, `&quot;`. Where they make JSON, all from where it begins goes (the .NET sensor's rule); every other text between two of them goes
+// too, and one that nothing closes goes to the end. Held to the other sensors by `personal-data-cases/paths.json`.
+const ESCAPED_JSON = /(?:[{\[]\s*(?:\\+(?:["']|u002[27])|%2[27]|&quot;|&#0?3[49];)|(?<!\\)(?:\\+(?:["']|u002[27])|%2[27]|&quot;|&#0?3[49];)(?:[^"\\\r\n%&]|%(?!2[27])|&(?!quot;|#0?3[49];)){0,100}?(?:\\+(?:["']|u002[27])|%2[27]|&quot;|&#0?3[49];)\s*:)[\s\S]*/;
+// Each step of the inside reads something that cannot be read another way, so a long text is read once. An apostrophe between letters (`can\'t`) opens and closes nothing.
+const ESCAPED_SPAN = /(?<!\\)(?:\\+(?:"|u0022)|%22|&quot;|&#0?34;)(?:[^\\%&]+|\\+(?!["\\]|u0022)|%(?!22)|&(?!quot;|#0?34;))*(?:\\+(?:"|u0022)|%22|&quot;|&#0?34;|$)|(?<![A-Za-z\\])(?:\\+(?:'|u0027)|%27|&#0?39;)(?:[^\\%&]+|\\+(?![\\']|u0027)|%(?!27)|&(?!#0?39;)|(?:\\+(?:'|u0027)|%27|&#0?39;)(?=[A-Za-z]))*(?:\\+(?:'|u0027)|%27|&#0?39;|$)/g;
+
+/** A message without what stands in it between escaped quotes. */
+const unescaped = (text) => text.replace(ESCAPED_JSON, REDACTED).replace(ESCAPED_SPAN, REDACTED);
+
 // PHP has two email patterns. An event's starts wherever the search stands, so a second address joined to the first (`a@x.com%2Cb@y.com`) goes too; to read a long word once, a run of its characters is
 // taken whole and kept when no address follows. A file's starts only where a run starts.
 const EVENT_EMAIL = [/[A-Za-z0-9._%+-]+(@[A-Za-z0-9.-]+\.[A-Za-z]{2,})?/g, (run, address) => (address === undefined ? run : REDACTED)];
@@ -384,7 +393,7 @@ function createScrubber({ budgetMs = BUDGET_MS, rules: entries = [] } = {}) {
             // Cleaned BEFORE it is cut: cut first, half a secret matches no pattern and stays. Where even the longer piece ends inside the text, its own end is uncertain in the same way: a value whose closing
             // mark lies further on is hidden to the end, and as much as was read ahead is taken off again, but never what stands before the last hidden value.
             const piece = cut(text, maxBytes + CUT_MARGIN);
-            let clean = asText(apply(message ? databaseValues(piece, check, database) : piece, PATTERNS));
+            let clean = asText(apply(message ? unescaped(databaseValues(piece, check, database)) : piece, PATTERNS));
             clean = asBytes(structural ? clean : applyRules(clean));
             let keep = maxBytes;
             if (text.length > maxBytes + CUT_MARGIN || byteLength(text) > piece.length) {
@@ -527,4 +536,4 @@ const whole = (text, most) => text.slice(0, most).replace(/[\uD800-\uDBFF]$/, ''
 /** The client's patterns this sensor cannot read, for `verify` to name. */
 const unreadable = (entries) => entries.map((entry) => entry ?? {}).filter(({ kind, pattern }) => kind === 'value_pattern' && typeof pattern === 'string' && pattern.trim() !== '' && expression(pattern) === null).map(({ pattern }) => pattern);
 
-module.exports = { databaseClass, unreadable, REDACTED, createScrubber, credentialHeader, normalised, asBytes, asText, byteLength, whole };
+module.exports = { ESCAPED_JSON, ESCAPED_SPAN, databaseClass, unreadable, REDACTED, createScrubber, credentialHeader, normalised, asBytes, asText, byteLength, whole };

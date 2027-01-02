@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.4 (2027-01-02)
+
+A privacy release. No setting changes. `npm update @runresq/sensor` brings it to an app on 0.1.x.
+
+- Text written between escaped quotes inside an error's message (`\"…\"`, `\'…\'`, `\u0022`, `%22`, `%27`, `&quot;`, `&#039;`, `&#34;`, `\u0027`, and JSON written so) is no longer sent.
+- A person's name in a home folder (`/home/…`, `/Users/…`, `C:\Users\…`) is sent as `-`, in frame paths and messages. Paths from the app's folder in frames are unchanged. Accounts such as `forge`, `ploi`, `envoyer`, `vapor`, `runcloud`, `master`, `nodejs`, `nextjs`, `bitnami`, `webapp`, `site`, `ubuntu`, `ec2-user`, `debian`, `admin`, `deploy`, `deployer`, `www-data` or `node` name no person and stay.
+- The name of the home folder your app runs in (`/home/<name>` or `C:\Users\<name>`) is removed wherever an error message names it, whatever follows.
+- Some errors open one new ticket, once: one raised outside the app's folder in a person's home folder (also where the app is started from another folder, such as `/`), and one whose message held such a name or escaped quotes (on Windows also a path to the app's own files in a person's profile). Apps under service accounts, and in folders such as `/var/www`, keep their tickets. The old ticket gets no more events and can be closed.
+- A server's clock set back no longer holds the sender, the check-in, the facts or waiting files for the length of the jump.
+- The counts of lost events go on after they reach their limit, once RunRESQ has been told.
+- An error whose message changes in this way opens one new ticket, once, where your tickets are grouped by the message.
+
 ## 0.1.3 (2026-12-27)
 
 - The running commit is told once a minute, so the deploy of an app that nobody uses just then is seen too.

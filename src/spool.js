@@ -11,6 +11,8 @@ const MAX_FILES = 100; // the first ones are kept: a restart loop repeats itself
 const MAX_FOLDER_BYTES = 2 * 1024 * 1024;
 const MAX_DROPPED = 1024 * 1024;
 const LEFT_OVER_MS = 60 * 1000; // a `.tmp` older than this is nobody's any more
+const FACTS_MS = 24 * 3600 * 1000; // the longest wait `sender.js` writes for the facts
+const CHECK_IN_WAIT_MS = 3600 * 1000; // and for a check-in
 
 /** A folder of this user's that others cannot enter. Read from the mode's own bits: `isDirectory` is a method the app can replace. */
 const isOwn = (found, uid) => (found.mode & 0o170000) === 0o040000 && (uid === undefined || (found.uid === uid && (found.mode & 0o077) === 0));
@@ -75,7 +77,7 @@ function room(app, replaced) {
         }
         try {
             // A process killed as it wrote leaves its `.tmp`, which would take a place for ever.
-            if (name.endsWith('.tmp') && !(Date.now() - Number(name.split('-')[0]) < LEFT_OVER_MS)) {
+            if (name.endsWith('.tmp') && !(Math.abs(Date.now() - Number(name.split('-')[0])) < LEFT_OVER_MS)) {
                 fs.unlinkSync(`${app}/events/${name}`);
                 continue;
             }
@@ -132,7 +134,15 @@ function told(app) {
         // Nothing yet.
     }
 
-    return { dropped: 0, rejected: 0, ...reported };
+    const counts = { dropped: 0, rejected: 0, ...reported };
+    for (const kind of ['dropped', 'rejected']) {
+        // The count has started again since (`sender.js`).
+        if (counts[kind] > size(`${app}/${kind}`)) {
+            counts[kind] = 0;
+        }
+    }
+
+    return counts;
 }
 
 /** Whether there is anything to send, so that no worker is started for nothing. */
@@ -156,10 +166,13 @@ const isOff = (value) => /^(false|\(false\)|0|off|no)$/i.test(value ?? '');
 /** Request timings are told only where neither the sensor, nor its metrics, nor they themselves are off. */
 const timed = (env) => !isOff(env.RUNRESQ_SENSOR_ENABLED) && !isOff(env.RUNRESQ_METRICS_ENABLED) && !isOff(env.RUNRESQ_REQUESTS_ENABLED);
 
+/** Whether `next` is still to come. Further ahead than the longest wait that is written, the clock was set back since, and it is not waited for. */
+const ahead = (next, longest) => next > Date.now() && next - Date.now() <= longest;
+
 /** Whether the facts document is to be sent: once a day, or an hour after the hub did not take it (`sender.js` writes when). */
 function factsDue(app, env) {
     try {
-        return !isOff(env.RUNRESQ_FACTS_ENABLED) && !(JSON.parse(fs.readFileSync(`${app}/facts.json`, 'utf8')).next > Date.now());
+        return !isOff(env.RUNRESQ_FACTS_ENABLED) && !ahead(JSON.parse(fs.readFileSync(`${app}/facts.json`, 'utf8')).next, FACTS_MS);
     } catch {
         return !isOff(env.RUNRESQ_FACTS_ENABLED);
     }
@@ -168,10 +181,10 @@ function factsDue(app, env) {
 /** Whether the app's check-in is due: once a minute for all its processes (`sender.js` writes when). */
 function checkInDue(app, env) {
     try {
-        return !isOff(env.RUNRESQ_METRICS_ENABLED) && !(JSON.parse(fs.readFileSync(`${app}/check-in.json`, 'utf8')).next > Date.now());
+        return !isOff(env.RUNRESQ_METRICS_ENABLED) && !ahead(JSON.parse(fs.readFileSync(`${app}/check-in.json`, 'utf8')).next, CHECK_IN_WAIT_MS);
     } catch {
         return !isOff(env.RUNRESQ_METRICS_ENABLED);
     }
 }
 
-module.exports = { crashed, appPath, checkInDue, factsDue, isOff, timed, MAX_FILES, MAX_FOLDER_BYTES, waiting, size, told, appFolder, baseFolder, isOwn, ownFolder, room, append, drop };
+module.exports = { ahead, MAX_DROPPED, crashed, appPath, checkInDue, factsDue, isOff, timed, MAX_FILES, MAX_FOLDER_BYTES, waiting, size, told, appFolder, baseFolder, isOwn, ownFolder, room, append, drop };
